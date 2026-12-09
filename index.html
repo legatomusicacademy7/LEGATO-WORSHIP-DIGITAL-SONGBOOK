@@ -309,6 +309,10 @@ button{font:inherit}
 /* Acordes y notas en dorado */
 .chord-gold{color:#D6B56D!important;font-weight:700;text-shadow:none}
 .song-detail .chord-gold,.favorite-song-sheet .chord-gold,.live-song-sheet .chord-gold{color:#D6B56D!important;text-shadow:none}
+.song-video-link{margin-top:16px;padding:13px 15px;border:1px solid rgba(214,181,109,.28);border-radius:11px;background:rgba(214,181,109,.07)}
+.song-video-link a{display:inline-flex;align-items:center;gap:9px;color:var(--gold-light);font-size:13px;font-weight:700;text-decoration:none}
+.song-video-link a:hover{text-decoration:underline;color:#F0D99A}
+.song-video-link .video-link-note{display:block;margin-top:5px;color:var(--muted);font-size:10px}
 
 /* LEGATO · lectura adaptable para celular, tablet y computadora */
 .reader-toolbar{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-wrap:wrap;margin:12px 0;padding:9px 10px;border:1px solid rgba(214,181,109,.22);border-radius:10px;background:rgba(11,20,24,.48)}
@@ -613,6 +617,7 @@ button{font:inherit}
         <div class="form-field"><label for="songCategory">CATEGORÍA</label><select class="field-control" id="songCategory"><option value="Sin categoría">Sin categoría</option><option>Alabanza</option><option>Adoración</option><option>Entrada</option><option>Ministración</option><option>Santa Cena</option><option>Navidad</option><option>Especial</option><option>Otro</option></select></div>
         <div class="form-field full"><label for="songLyrics">LETRA</label><textarea class="field-control tall" id="songLyrics" placeholder="Escribe aquí la letra de la canción…"></textarea></div>
         <div class="form-field full"><label for="songChords">ACORDES</label><textarea class="field-control" id="songChords" placeholder="Escribe aquí los acordes y su estructura…"></textarea></div>
+        <div class="form-field full"><label for="songVideoUrl">URL DEL VIDEO (OPCIONAL)</label><input class="field-control" id="songVideoUrl" type="url" inputmode="url" placeholder="Pega aquí el enlace de YouTube…"><small class="cifra-help">Si esta canción tiene un video de práctica, pega aquí su enlace. Si no tiene video, deja el espacio vacío.</small></div>
       </div>
       <div class="form-actions"><button type="button" class="secondary-btn" id="cancelSongBtn">Cancelar</button><button type="submit" class="primary-btn">Guardar canción</button></div>
     </form>
@@ -643,6 +648,7 @@ button{font:inherit}
       </div>
       <div class="song-detail-label">Letra y acordes</div><div class="song-detail" id="viewLyrics"></div>
       <div class="song-detail-label">Acordes adicionales</div><div class="song-detail" id="viewChords"></div>
+      <div id="viewVideoLink" class="song-video-link" hidden></div>
     </section>
     <div class="song-view-actions"><button class="secondary-btn" id="viewEditBtn">Editar</button><button class="secondary-btn" id="viewCopyBtn">Copiar texto</button><button class="secondary-btn" id="viewPrintBtn">Imprimir</button></div>
   </div>
@@ -910,29 +916,46 @@ button{font:inherit}
   function persistRepertoires(){try{localStorage.setItem(REPERTOIRE_KEY,JSON.stringify(repertoires));updateDashboard();queueCloudSave();return true;}catch(e){showToast("No se pudo guardar el repertorio. Revisa el almacenamiento disponible.");return false;}}
   function updateDashboard(){const n=document.querySelectorAll(".stats .stat-number");if(n[0])n[0].textContent=songs.length;if(n[1])n[1].textContent=repertoires.length;if(n[2])n[2].textContent=services.length;}
   function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+  function isChordToken(value){
+    const token=String(value||"").replace(/^[([{]+|[)\]},;]+$/g,"");
+    return /^[A-G](?:#|b)?(?:(?:maj|min|mMaj|m|M|dim|aug|sus2|sus4|sus|add\d{1,2}|ø|°)?\d{0,2}(?:\([^)]*\))?[M+\-]?)?(?:\/[A-G](?:#|b)?)?$/i.test(token);
+  }
   function chordColorMarkup(value){
-    // Resalta líneas formadas por acordes completos y acordes escritos entre corchetes,
-    // conservando exactamente los espacios y saltos de línea del cifrado original.
+    // Colorea todos los cifrados reconocidos, incluso extensiones como D7M,
+    // alteraciones como F5- y tensiones como E7(4/9), sin colorear la letra.
     const safe=esc(value);
-    const chord=/^[A-G](?:#|b)?(?:maj|min|mMaj|m|dim|aug|sus2|sus4|sus|add(?:\d{1,2})?|°|ø|\+)?(?:\d{1,2})?(?:\([#b]?\d{1,2}\))?(?:\/[A-G](?:#|b)?)?$/i;
     return safe.split("\n").map(line=>{
-      const trimmed=line.trim();
-      const tokens=trimmed.split(/\s+/).filter(Boolean);
-      if(tokens.length && tokens.every(t=>chord.test(t))){
-        line=line.replace(/[A-G](?:#|b)?(?:maj|min|mMaj|m|dim|aug|sus2|sus4|sus|add(?:\d{1,2})?|°|ø|\+)?(?:\d{1,2})?(?:\([#b]?\d{1,2}\))?(?:\/[A-G](?:#|b)?)?/gi,match=>'<span class="chord-gold">'+match+'</span>');
-      }
-      return line.replace(/\[([^\]]+)\]/g,'<span class="chord-gold">[$1]</span>');
+      const parts=line.split(/(\s+)/);
+      const chordLine=parts.some(part=>part.trim()) && parts.filter(part=>part.trim()).every(isChordToken);
+      if(!chordLine) return line.replace(/\[([^\]]+)\]/g,'<span class="chord-gold">[$1]</span>');
+      return parts.map(part=>{
+        if(!part.trim()) return part;
+        const match=/^([([{]*)(.*?)([)\]},;]*)$/.exec(part);
+        if(!match || !isChordToken(match[2])) return part;
+        return match[1]+'<span class="chord-gold">'+match[2]+'</span>'+match[3];
+      }).join("");
     }).join("\n");
   }
+  function getSafeYoutubeUrl(value){
+    const raw=String(value||"").trim();
+    if(!raw)return "";
+    try{
+      const url=new URL(raw);
+      const host=url.hostname.toLowerCase().replace(/^www\./,"");
+      if(url.protocol!=="https:"||!["youtube.com","m.youtube.com","youtu.be","youtube-nocookie.com"].includes(host))return null;
+      return url.href;
+    }catch(error){return null;}
+  }
   function openSongForm(song){
-    document.getElementById("songForm").reset();document.getElementById("songId").value=song?.id||"";document.getElementById("songTitle").value=song?.title||"";document.getElementById("songArtist").value=song?.artist||"";document.getElementById("songTone").value=song?.tone||"";document.getElementById("songCategory").value=song?.category||"Sin categoría";document.getElementById("songLyrics").value=song?.lyrics||"";document.getElementById("songChords").value=song?.chords||"";document.getElementById("songModalTitle").textContent=song?"Editar canción":"Agregar canción";songModal.classList.add("open");songModal.setAttribute("aria-hidden","false");setTimeout(()=>document.getElementById("songTitle").focus(),50);
+    document.getElementById("songForm").reset();document.getElementById("songId").value=song?.id||"";document.getElementById("songTitle").value=song?.title||"";document.getElementById("songArtist").value=song?.artist||"";document.getElementById("songTone").value=song?.tone||"";document.getElementById("songCategory").value=song?.category||"Sin categoría";document.getElementById("songLyrics").value=song?.lyrics||"";document.getElementById("songChords").value=song?.chords||"";document.getElementById("songVideoUrl").value=song?.videoUrl||"";document.getElementById("songModalTitle").textContent=song?"Editar canción":"Agregar canción";songModal.classList.add("open");songModal.setAttribute("aria-hidden","false");setTimeout(()=>document.getElementById("songTitle").focus(),50);
   }
   function closeModal(modal){modal.classList.remove("open");modal.setAttribute("aria-hidden","true");}
   function closeSongForm(){closeModal(songModal);}
   document.getElementById("addSongBtn").addEventListener("click",()=>openSongForm());document.getElementById("closeSongModal").addEventListener("click",closeSongForm);document.getElementById("cancelSongBtn").addEventListener("click",closeSongForm);songModal.addEventListener("click",e=>{if(e.target===songModal)closeSongForm();});document.getElementById("closeViewModal").addEventListener("click",()=>{if(viewModal.dataset.giftPreview){songs=songs.filter(x=>x.id!==viewModal.dataset.giftPreview);delete viewModal.dataset.giftPreview;}closeModal(viewModal);});viewModal.addEventListener("click",e=>{if(e.target===viewModal){if(viewModal.dataset.giftPreview){songs=songs.filter(x=>x.id!==viewModal.dataset.giftPreview);delete viewModal.dataset.giftPreview;}closeModal(viewModal);}});document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeModal(songModal);closeModal(viewModal);closeRepertoirePicker();}});
   document.getElementById("songForm").addEventListener("submit",e=>{
     e.preventDefault();const id=document.getElementById("songId").value,title=document.getElementById("songTitle").value.trim();if(!title){showToast("El título es obligatorio.");return;}
-    const old=songs.find(s=>s.id===id);const song={id:id||(crypto.randomUUID?crypto.randomUUID():"song-"+Date.now()),title,artist:document.getElementById("songArtist").value.trim(),tone:document.getElementById("songTone").value,category:document.getElementById("songCategory").value,lyrics:document.getElementById("songLyrics").value,chords:document.getElementById("songChords").value,favorite:old?!!old.favorite:false,createdAt:old?.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString()};
+    const videoInput=document.getElementById("songVideoUrl").value.trim();const videoUrl=getSafeYoutubeUrl(videoInput);if(videoUrl===null){showToast("Pega un enlace válido de YouTube (youtube.com o youtu.be).");return;}
+    const old=songs.find(s=>s.id===id);const song={id:id||(crypto.randomUUID?crypto.randomUUID():"song-"+Date.now()),title,artist:document.getElementById("songArtist").value.trim(),tone:document.getElementById("songTone").value,category:document.getElementById("songCategory").value,lyrics:document.getElementById("songLyrics").value,chords:document.getElementById("songChords").value,videoUrl,favorite:old?!!old.favorite:false,createdAt:old?.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString()};
     if(old)songs=songs.map(s=>s.id===id?song:s);else songs.push(song);
     if(persistSongs()){closeSongForm();renderSongs();renderFavorites();renderRepertoires();showToast(old?"Canción actualizada.":"Canción guardada en tu biblioteca.");}
   });
@@ -1052,26 +1075,27 @@ button{font:inherit}
   }
   function transposeChordToken(token, steps){
     if(!steps) return token;
-    // Acorde raíz, extensión opcional y bajo opcional: C#m7/G#
-    const match = /^([A-G])([#b]?)([^/]*)(?:\/([A-G])([#b]?)([^/]*))?$/.exec(token);
+    // Conserva íntegra la extensión (incluidas tensiones como 7(4/9)) y
+    // transpone por separado el bajo cuando existe, por ejemplo C#m7/G#.
+    const match = /^([A-G][#b]?)(.*?)(?:\/([A-G][#b]?))?$/.exec(token);
     if(!match) return token;
-    const root = transposeNote(match[1]+match[2],steps);
-    const suffix = match[3] || "";
-    const bass = match[4] ? "/" + transposeNote(match[4]+(match[5]||""),steps) + (match[6]||"") : "";
+    const root = transposeNote(match[1],steps);
+    const suffix = match[2] || "";
+    const bass = match[3] ? "/" + transposeNote(match[3],steps) : "";
     return root + suffix + bass;
   }
   function transposeSheet(text, steps){
     if(!text || !steps) return text || "";
     return String(text).split("\n").map(line=>{
-      const tokens = [...line.matchAll(/(^|[\s(])([A-G][#b]?(?:(?:maj|min|m|M|dim|aug|sus|add|ø|°)?\d*(?:\([^)]*\))?M?)?(?:\/[A-G][#b]?(?:(?:maj|min|m|M|dim|aug|sus|add|ø|°)?\d*(?:\([^)]*\))?M?)?)?)(?=$|[\s)\]])/g)];
-      const singleLetterCount = tokens.filter(m=>/^[A-G][#b]?$/.test(m[2])).length;
-      const chordOnlyLine = line.trim() && line.trim().split(/\s+/).every(t=>/^[A-G][#b]?$/.test(t));
+      const tokenPattern=/(^|[\s(])([A-G][#b]?(?:(?:maj|min|mMaj|m|M|dim|aug|sus2|sus4|sus|add\d*|ø|°)?\d{0,2}(?:\([^)]*\))?[M+\-]?)(?:\/[A-G][#b]?)?)(?=$|[\s)\]])/g;
+      const tokens = [...line.matchAll(tokenPattern)];
+      const chordOnlyLine = line.trim() && line.trim().split(/\s+/).every(isChordToken);
       let result = line;
-      // Las letras A–G aisladas en una frase pueden ser palabras; solo se cambian
-      // si forman una línea de acordes o aparecen junto a otros acordes.
+      // En una línea compuesta solo por cifrados, también se transpone la raíz
+      // aislada (A, C, G...), aunque esté junto a acordes con extensiones.
       for(let i=tokens.length-1;i>=0;i--){
         const m=tokens[i], token=m[2];
-        if(/^[A-G][#b]?$/.test(token) && !chordOnlyLine && singleLetterCount < 2) continue;
+        if(/^[A-G][#b]?$/.test(token) && !chordOnlyLine) continue;
         const start = m.index + m[1].length;
         result = result.slice(0,start) + transposeChordToken(token,steps) + result.slice(start+token.length);
       }
@@ -1164,6 +1188,15 @@ button{font:inherit}
     const hasExtraChords=!!String(s.chords||"").trim();
     if(labels[1])labels[1].hidden=!hasExtraChords;
     document.getElementById("viewChords").hidden=!hasExtraChords;
+    const videoWrap=document.getElementById("viewVideoLink");
+    const videoUrl=getSafeYoutubeUrl(s.videoUrl);
+    if(videoUrl){
+      videoWrap.innerHTML='<a href="'+esc(videoUrl)+'" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">▶</span> Ver video de práctica ↗</a><span class="video-link-note">Abre el video de YouTube asociado a esta canción.</span>';
+      videoWrap.hidden=false;
+    }else{
+      videoWrap.innerHTML="";
+      videoWrap.hidden=true;
+    }
   }
   function viewSong(s){
     viewingSongId=s.id;transposeOffset=0;
